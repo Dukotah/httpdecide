@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HTTPDecide — HTTP Status Code Decision Tree</title>
+    <meta
+      name="description"
+      content="Answer 2-4 plain-English questions and get the exact HTTP status code with a reason, when-not-to-use notes, and copy-ready snippets for Express, FastAPI, and Django."
+    />
+    <link rel="stylesheet" href="./styles/main.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#walker">Skip to the decision tree</a>
+
+    <header class="site-header">
+      <div class="wrap">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">2xx</span>
+          <span class="brand-name">HTTPDecide</span>
+        </div>
+        <nav class="site-nav" aria-label="Primary">
+          <a href="#walker">Decide</a>
+          <a href="#reference-section">Reference</a>
+          <a
+            href="https://github.com/Dukotah/httpdecide"
+            rel="noopener"
+            >GitHub</a
+          >
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="hero">
+        <h1>Which HTTP status code should you return?</h1>
+        <p class="tagline">
+          Describe what your endpoint needs to say, answer a couple of plain-English
+          questions, and land on the exact code — with a reason, the traps to avoid,
+          and copy-ready snippets for Express, FastAPI, and Django.
+        </p>
+        <div class="examples" aria-label="Load an example decision">
+          <span class="examples-label">Try:</span>
+          <!-- data-example is a "-"-joined path of answer indices through data/tree.json -->
+          <button class="example-chip" type="button" data-example="2-1-0">
+            401 vs 403
+          </button>
+          <button class="example-chip" type="button" data-example="2-0-0">
+            400 vs 422
+          </button>
+          <button class="example-chip" type="button" data-example="1-0-0">
+            301 vs 308
+          </button>
+          <button class="example-chip" type="button" data-example="0-1">
+            Created a resource (201)
+          </button>
+        </div>
+      </section>
+
+      <section id="walker" class="walker" aria-label="Decision tree">
+        <!-- populated by src/app.js -->
+        <div class="loading">Loading the decision tree…</div>
+      </section>
+
+      <section id="reference-section" class="reference-section">
+        <div class="reference-head">
+          <h2>Full status code reference</h2>
+          <p class="reference-sub">
+            Every standard, IANA-registered code with a one-line “when you actually
+            want this”. Decision tree first, reference second.
+          </p>
+          <div class="ref-search-row">
+            <label class="visually-hidden" for="ref-search">Search status codes</label>
+            <input
+              id="ref-search"
+              type="search"
+              placeholder="Search: 404, redirect, rate limit…"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <span id="ref-count" class="ref-count" aria-live="polite"></span>
+          </div>
+        </div>
+        <div id="reference" class="reference"><!-- populated by src/app.js --></div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <p>
+          MIT · Built in the open · Part of the
+          <a href="https://github.com/Dukotah" rel="noopener">Dukotah toolkit</a>
+        </p>
+      </div>
+    </footer>
+
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>

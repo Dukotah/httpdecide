@@ -1,0 +1,502 @@
+{
+  "meta": {
+    "version": "1.0.0",
+    "title": "HTTP Status Code Decision Tree",
+    "description": "Answer 2-4 plain-English questions and arrive at the exact HTTP status code, with reasons and copy-ready snippets."
+  },
+  "root": "start",
+  "nodes": {
+    "start": {
+      "type": "question",
+      "prompt": "What is the outcome you need to communicate?",
+      "help": "Start with the broad category. You can go back at any time.",
+      "answers": [
+        { "label": "The request succeeded", "hint": "It worked — data returned, a thing was created, or nothing to return.", "next": "success" },
+        { "label": "The client needs to go somewhere else", "hint": "Redirect: the resource lives at a different URL, or nothing changed since last time.", "next": "redirect" },
+        { "label": "The client did something wrong", "hint": "Bad input, not authenticated, not allowed, not found, conflict, rate-limited.", "next": "client_error" },
+        { "label": "The server failed", "hint": "Your code threw, a dependency is down, or you are overloaded.", "next": "server_error" },
+        { "label": "Work was accepted but is still processing", "hint": "Async / background job — you will finish it later.", "next": "async" }
+      ]
+    },
+
+    "success": {
+      "type": "question",
+      "prompt": "What did the successful request actually do?",
+      "help": "Pick the closest match. 'Created a resource' means a brand-new thing now exists at a URL.",
+      "answers": [
+        { "label": "Read or updated something and I have a body to return", "hint": "Normal GET / PUT / PATCH with a response payload.", "next": "code_200" },
+        { "label": "Created a brand-new resource", "hint": "POST that made a new user, order, record, etc.", "next": "code_201" },
+        { "label": "It worked but I have nothing to send back", "hint": "DELETE, or a PUT/PATCH where the client already has the state.", "next": "code_204" },
+        { "label": "Returned only part of the resource (a range)", "hint": "Range request — video streaming, resumable downloads.", "next": "code_206" }
+      ]
+    },
+
+    "redirect": {
+      "type": "question",
+      "prompt": "Is this a permanent move, or an unchanged-since-last-time answer?",
+      "help": "301/308 are permanent moves. 302/303/307 are temporary. 304 is a caching answer.",
+      "answers": [
+        { "label": "The resource moved permanently to a new URL", "hint": "Old URL is dead forever; update bookmarks and search engines.", "next": "redirect_permanent" },
+        { "label": "The resource is temporarily somewhere else", "hint": "Login flows, load balancing, maintenance page — the original URL is still the real one.", "next": "redirect_temporary" },
+        { "label": "Nothing changed since the client last fetched it", "hint": "Conditional GET with If-None-Match / If-Modified-Since — let the cache win.", "next": "code_304" }
+      ]
+    },
+
+    "redirect_permanent": {
+      "type": "question",
+      "prompt": "Must the client keep using the SAME HTTP method after redirecting?",
+      "help": "This is the 301-vs-308 trap. Old clients rewrite POST to GET on 301; 308 forbids that.",
+      "answers": [
+        { "label": "Yes — preserve the method and body exactly (e.g. a POST stays a POST)", "hint": "Use 308 to guarantee the method is not changed.", "next": "code_308" },
+        { "label": "No / it is a plain GET page move, and I want maximum compatibility", "hint": "301 is the classic 'moved permanently' for GET links.", "next": "code_301" }
+      ]
+    },
+
+    "redirect_temporary": {
+      "type": "question",
+      "prompt": "After the redirect, what method should the client use?",
+      "help": "This is the 302-vs-303-vs-307 trap. 303 forces GET (POST/Redirect/GET). 307 preserves the method.",
+      "answers": [
+        { "label": "Force the client to GET the new URL", "hint": "Post/Redirect/Get: after a form POST, send them to a GET result page.", "next": "code_303" },
+        { "label": "Preserve the original method and body exactly", "hint": "A POST must stay a POST at the new location.", "next": "code_307" },
+        { "label": "It's a GET and I want the widely-understood default", "hint": "302 Found — but be aware old clients may switch POST to GET.", "next": "code_302" }
+      ]
+    },
+
+    "client_error": {
+      "type": "question",
+      "prompt": "Which kind of client mistake is it?",
+      "help": "Pick the first that fits: identity, permission, existence, input, conflict, or rate.",
+      "answers": [
+        { "label": "The request itself is malformed or the input is invalid", "hint": "Bad JSON, missing/invalid fields, failed validation.", "next": "bad_input" },
+        { "label": "The client's identity or permission is the problem", "hint": "Not logged in, or logged in but not allowed.", "next": "auth" },
+        { "label": "The target resource does not exist (or is hidden)", "hint": "Wrong URL, deleted resource, or you want to hide its existence.", "next": "not_found" },
+        { "label": "There is a conflict with the current state", "hint": "Duplicate, version mismatch, edit conflict.", "next": "conflict" },
+        { "label": "The client is sending too many requests", "hint": "Rate limiting / quota exceeded.", "next": "code_429" },
+        { "label": "The method or media type is not acceptable here", "hint": "Wrong HTTP verb, or an unsupported Content-Type / Accept.", "next": "method_media" }
+      ]
+    },
+
+    "bad_input": {
+      "type": "question",
+      "prompt": "Was the request syntactically broken, or was it well-formed but semantically wrong?",
+      "help": "This is the 400-vs-422 debate. 400 = the server could not even parse it. 422 = it parsed fine but failed your validation rules.",
+      "answers": [
+        { "label": "It parsed fine, but a field failed validation", "hint": "Valid JSON, but 'email' is not an email, or 'age' is negative.", "next": "code_422" },
+        { "label": "The request is genuinely malformed / unparseable", "hint": "Broken JSON, missing required framing, garbage the server cannot read.", "next": "code_400" }
+      ]
+    },
+
+    "auth": {
+      "type": "question",
+      "prompt": "Is the user unauthenticated, or authenticated-but-not-allowed?",
+      "help": "This is the 401-vs-403 trap. 401 = we do not know who you are (log in). 403 = we know who you are and you still cannot.",
+      "answers": [
+        { "label": "We do not know who they are — they need to authenticate", "hint": "No/expired/invalid credentials. Prompts a login. Include WWW-Authenticate.", "next": "code_401" },
+        { "label": "We know who they are and they are still not allowed", "hint": "Authenticated but lacks the role/permission. Logging in again will not help.", "next": "code_403" }
+      ]
+    },
+
+    "not_found": {
+      "type": "question",
+      "prompt": "Did the resource ever exist and is now permanently gone, or do you just not have it?",
+      "help": "This is the 404-vs-410 nuance. 410 tells caches and crawlers to stop asking forever.",
+      "answers": [
+        { "label": "It existed and is permanently, intentionally gone", "hint": "Deleted on purpose; you want crawlers to drop it.", "next": "code_410" },
+        { "label": "It just isn't here (wrong URL, never existed, or you're hiding it)", "hint": "The safe default — also used to hide a resource you do not want to admit exists.", "next": "code_404" }
+      ]
+    },
+
+    "conflict": {
+      "type": "question",
+      "prompt": "What kind of conflict?",
+      "help": "410/409/412 all describe state problems. Pick the closest.",
+      "answers": [
+        { "label": "The request conflicts with the current state of the resource", "hint": "Duplicate signup, editing a stale version, a uniqueness clash.", "next": "code_409" },
+        { "label": "A precondition (If-Match / If-Unmodified-Since) failed", "hint": "Optimistic concurrency: the ETag the client held is stale.", "next": "code_412" }
+      ]
+    },
+
+    "method_media": {
+      "type": "question",
+      "prompt": "Is the HTTP method wrong, or is the media type the issue?",
+      "help": "405 = wrong verb for this URL. 415 = you sent a body type I cannot read. 406 = I cannot produce what you Accept.",
+      "answers": [
+        { "label": "The HTTP method is not allowed on this resource", "hint": "e.g. DELETE on a read-only collection. Include an Allow header.", "next": "code_405" },
+        { "label": "The request body's Content-Type is unsupported", "hint": "You sent XML but I only accept JSON.", "next": "code_415" },
+        { "label": "I cannot produce a response matching the Accept header", "hint": "Client demands XML via Accept but I can only emit JSON.", "next": "code_406" }
+      ]
+    },
+
+    "server_error": {
+      "type": "question",
+      "prompt": "What is the nature of the server-side failure?",
+      "help": "500 = generic bug. 503 = temporarily down/overloaded. 502/504 = an upstream dependency failed.",
+      "answers": [
+        { "label": "An unexpected error/exception in my own code", "hint": "The catch-all: an unhandled bug, a nil deref, an assertion.", "next": "code_500" },
+        { "label": "I'm temporarily down or overloaded — try again soon", "hint": "Maintenance, deploy, or overload. Set Retry-After.", "next": "code_503" },
+        { "label": "An upstream service I depend on failed", "hint": "You are a gateway/proxy and the backend broke or timed out.", "next": "upstream" },
+        { "label": "The feature is not implemented yet", "hint": "The method/endpoint is recognized but genuinely unbuilt.", "next": "code_501" }
+      ]
+    },
+
+    "upstream": {
+      "type": "question",
+      "prompt": "Did the upstream return a bad response, or did it time out?",
+      "help": "502 = upstream answered with garbage / refused. 504 = upstream never answered in time.",
+      "answers": [
+        { "label": "Upstream returned an invalid response or refused the connection", "hint": "Bad gateway: the backend spoke, but incoherently.", "next": "code_502" },
+        { "label": "Upstream did not respond in time", "hint": "Gateway timeout: the backend hung.", "next": "code_504" }
+      ]
+    },
+
+    "async": {
+      "type": "question",
+      "prompt": "Has the work finished, or is it still running in the background?",
+      "help": "This is the 200-vs-202 distinction. 202 means 'accepted, not done yet'.",
+      "answers": [
+        { "label": "Accepted, but processing continues asynchronously", "hint": "Queued a job; the client should poll a status URL.", "next": "code_202" },
+        { "label": "It is actually finished and I have a result", "hint": "Then it is not async — return 200 (or 201 if you created something).", "next": "code_200" }
+      ]
+    }
+  },
+
+  "terminals": {
+    "code_200": {
+      "code": 200,
+      "name": "OK",
+      "reason": "The request succeeded and the response body carries the requested representation.",
+      "whenNot": "Do not use 200 for a created resource (prefer 201) or for an empty response (prefer 204). Never return 200 with an error object and call it a day — clients trust the status line.",
+      "confusion": "200 vs 202 vs 204: 200 = done, here's the body. 202 = accepted, not finished yet. 204 = done, nothing to send.",
+      "snippets": {
+        "express": "res.status(200).json({ id, name });",
+        "fastapi": "return {\"id\": id, \"name\": name}  # FastAPI defaults to 200",
+        "django": "from django.http import JsonResponse\nreturn JsonResponse({\"id\": id, \"name\": name})  # status defaults to 200"
+      }
+    },
+    "code_201": {
+      "code": 201,
+      "name": "Created",
+      "reason": "A new resource was created; point at it with a Location header and optionally return its representation.",
+      "whenNot": "Do not use 201 if nothing new was persisted, or for an update to an existing resource (use 200/204). Do not forget the Location header when the resource is addressable.",
+      "confusion": "201 vs 200: 201 specifically signals 'a new thing now exists'. If your POST only triggers an action without creating an addressable resource, 200 (or 202) is more honest.",
+      "snippets": {
+        "express": "res.status(201).location(`/users/${user.id}`).json(user);",
+        "fastapi": "from fastapi import status\nfrom fastapi.responses import JSONResponse\nreturn JSONResponse(user, status_code=status.HTTP_201_CREATED, headers={\"Location\": f\"/users/{user.id}\"})",
+        "django": "from django.http import JsonResponse\nresp = JsonResponse(user, status=201)\nresp[\"Location\"] = f\"/users/{user.id}\"\nreturn resp"
+      }
+    },
+    "code_202": {
+      "code": 202,
+      "name": "Accepted",
+      "reason": "The request was accepted for processing, but the work is not complete. Hand back a status/poll URL.",
+      "whenNot": "Do not use 202 if the work is actually finished by the time you respond — that is a 200/201. Avoid 202 when the client genuinely needs the result synchronously.",
+      "confusion": "202 vs 200/204: 202 is the async promise — 'I took your request, check back later'. 200/204 mean the work is already done.",
+      "snippets": {
+        "express": "res.status(202).location(`/jobs/${job.id}`).json({ status: 'queued', poll: `/jobs/${job.id}` });",
+        "fastapi": "from fastapi import status\nfrom fastapi.responses import JSONResponse\nreturn JSONResponse({\"status\": \"queued\", \"poll\": f\"/jobs/{job.id}\"}, status_code=status.HTTP_202_ACCEPTED)",
+        "django": "from django.http import JsonResponse\nreturn JsonResponse({\"status\": \"queued\", \"poll\": f\"/jobs/{job.id}\"}, status=202)"
+      }
+    },
+    "code_204": {
+      "code": 204,
+      "name": "No Content",
+      "reason": "The request succeeded and there is deliberately no response body to return.",
+      "whenNot": "Do not use 204 if you actually have data the client needs — that is a 200. Never put a body on a 204; many clients will ignore or choke on it.",
+      "confusion": "200 vs 204: 204 is the 'it worked, nothing to say' answer, ideal for DELETE and for PUT/PATCH where the client already knows the new state.",
+      "snippets": {
+        "express": "res.status(204).end();",
+        "fastapi": "from fastapi import status\nfrom fastapi.responses import Response\nreturn Response(status_code=status.HTTP_204_NO_CONTENT)",
+        "django": "from django.http import HttpResponse\nreturn HttpResponse(status=204)"
+      }
+    },
+    "code_206": {
+      "code": 206,
+      "name": "Partial Content",
+      "reason": "You are returning only the byte range the client asked for via the Range header.",
+      "whenNot": "Do not use 206 unless the client actually sent a Range request and you are honoring it with Content-Range. For a full body, return 200.",
+      "confusion": "206 vs 200: 206 is exclusively for range responses (video scrubbing, resumable downloads). It must include Content-Range and the correct partial body.",
+      "snippets": {
+        "express": "res.status(206).set('Content-Range', `bytes ${start}-${end}/${size}`).send(chunk);",
+        "fastapi": "from fastapi.responses import Response\nreturn Response(chunk, status_code=206, headers={\"Content-Range\": f\"bytes {start}-{end}/{size}\"})",
+        "django": "from django.http import HttpResponse\nresp = HttpResponse(chunk, status=206)\nresp[\"Content-Range\"] = f\"bytes {start}-{end}/{size}\"\nreturn resp"
+      }
+    },
+    "code_301": {
+      "code": 301,
+      "name": "Moved Permanently",
+      "reason": "The resource has a new permanent home; clients and search engines should update to the new URL.",
+      "whenNot": "Do not use 301 if the move is temporary (use 302/307) or if you must preserve a POST method (old clients rewrite POST to GET on 301 — use 308).",
+      "confusion": "301 vs 302 vs 307 vs 308: 301/308 are permanent, 302/307 temporary. Within each pair, the 30x that ends in ...7/...8 (307/308) preserves the method; the classic ones (301/302) historically let clients switch POST to GET.",
+      "snippets": {
+        "express": "res.redirect(301, '/new-url');",
+        "fastapi": "from fastapi.responses import RedirectResponse\nreturn RedirectResponse('/new-url', status_code=301)",
+        "django": "from django.http import HttpResponsePermanentRedirect\nreturn HttpResponsePermanentRedirect('/new-url')  # 301"
+      }
+    },
+    "code_302": {
+      "code": 302,
+      "name": "Found",
+      "reason": "The resource is temporarily at a different URL; keep using the original URL for future requests.",
+      "whenNot": "Do not use 302 after a form POST if you specifically want the client to GET the result (use 303), and do not rely on it to preserve the method (use 307).",
+      "confusion": "302 vs 303 vs 307: all temporary. 303 forces a GET, 307 preserves the method, 302 is the ambiguous historical default that many clients treat like 303.",
+      "snippets": {
+        "express": "res.redirect(302, '/temp-url');  // res.redirect defaults to 302",
+        "fastapi": "from fastapi.responses import RedirectResponse\nreturn RedirectResponse('/temp-url', status_code=302)",
+        "django": "from django.http import HttpResponseRedirect\nreturn HttpResponseRedirect('/temp-url')  # 302"
+      }
+    },
+    "code_303": {
+      "code": 303,
+      "name": "See Other",
+      "reason": "Redirect the client to GET a different URL — the canonical Post/Redirect/Get pattern after a successful form submission.",
+      "whenNot": "Do not use 303 if you need to preserve the original method/body (use 307/308). It is meant to switch to GET.",
+      "confusion": "303 vs 307: 303 always turns the follow-up into a GET (great after POST to avoid double-submit). 307 keeps the method intact.",
+      "snippets": {
+        "express": "res.redirect(303, '/result-page');",
+        "fastapi": "from fastapi.responses import RedirectResponse\nreturn RedirectResponse('/result-page', status_code=303)",
+        "django": "from django.http import HttpResponse\nresp = HttpResponse(status=303)\nresp[\"Location\"] = \"/result-page\"\nreturn resp"
+      }
+    },
+    "code_304": {
+      "code": 304,
+      "name": "Not Modified",
+      "reason": "The client's cached copy is still fresh; do not resend the body, let the cache serve it.",
+      "whenNot": "Do not use 304 outside a conditional request (If-None-Match / If-Modified-Since), and never include a message body with it.",
+      "confusion": "304 is a caching answer, not an error. It saves bandwidth by telling the client 'nothing changed, use what you have'.",
+      "snippets": {
+        "express": "if (etag === req.headers['if-none-match']) return res.status(304).end();",
+        "fastapi": "from fastapi.responses import Response\nif etag == request.headers.get('if-none-match'):\n    return Response(status_code=304)",
+        "django": "from django.http import HttpResponseNotModified\nif etag == request.META.get('HTTP_IF_NONE_MATCH'):\n    return HttpResponseNotModified()  # 304"
+      }
+    },
+    "code_307": {
+      "code": 307,
+      "name": "Temporary Redirect",
+      "reason": "Temporary redirect that guarantees the method and body are preserved (a POST stays a POST).",
+      "whenNot": "Do not use 307 if the move is permanent (use 308) or if you actually want to force a GET (use 303).",
+      "confusion": "307 vs 302: both temporary, but 307 is strict — the client MUST reissue the exact same method. 302 historically let clients downgrade POST to GET.",
+      "snippets": {
+        "express": "res.redirect(307, '/temp-url');",
+        "fastapi": "from fastapi.responses import RedirectResponse\nreturn RedirectResponse('/temp-url', status_code=307)",
+        "django": "from django.http import HttpResponse\nresp = HttpResponse(status=307)\nresp[\"Location\"] = \"/temp-url\"\nreturn resp"
+      }
+    },
+    "code_308": {
+      "code": 308,
+      "name": "Permanent Redirect",
+      "reason": "Permanent redirect that guarantees the method and body are preserved.",
+      "whenNot": "Do not use 308 for a temporary move (use 307) or for a plain GET link move where you want maximum legacy compatibility (301 is more universally understood).",
+      "confusion": "308 vs 301: both permanent, but 308 forbids the client from changing the method. Use 308 when a POST/PUT endpoint permanently moved.",
+      "snippets": {
+        "express": "res.redirect(308, '/new-url');",
+        "fastapi": "from fastapi.responses import RedirectResponse\nreturn RedirectResponse('/new-url', status_code=308)",
+        "django": "from django.http import HttpResponse\nresp = HttpResponse(status=308)\nresp[\"Location\"] = \"/new-url\"\nreturn resp"
+      }
+    },
+    "code_400": {
+      "code": 400,
+      "name": "Bad Request",
+      "reason": "The server cannot process the request because it is malformed — bad syntax, unparseable body, invalid framing.",
+      "whenNot": "Do not use 400 as a catch-all for every client mistake. If the body parsed but a field is semantically invalid, 422 is more precise; for auth use 401/403; for missing resources use 404.",
+      "confusion": "400 vs 422: 400 means 'I could not even parse this'. 422 means 'I parsed it fine, but it failed my validation rules'. Many REST APIs prefer 422 for validation errors.",
+      "snippets": {
+        "express": "res.status(400).json({ error: 'Malformed request body' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=\"Malformed request body\")",
+        "django": "from django.http import JsonResponse\nreturn JsonResponse({\"error\": \"Malformed request body\"}, status=400)"
+      }
+    },
+    "code_401": {
+      "code": 401,
+      "name": "Unauthorized",
+      "reason": "The request lacks valid authentication credentials; the client must authenticate (despite the name, this is really 'Unauthenticated').",
+      "whenNot": "Do not use 401 when the user IS authenticated but simply lacks permission — that is 403. Always send a WWW-Authenticate header with a 401.",
+      "confusion": "401 vs 403: 401 = 'I don't know who you are, log in'. 403 = 'I know who you are, and you still can't'. Re-authenticating fixes a 401 but never a 403.",
+      "snippets": {
+        "express": "res.status(401).set('WWW-Authenticate', 'Bearer').json({ error: 'Authentication required' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=\"Authentication required\", headers={\"WWW-Authenticate\": \"Bearer\"})",
+        "django": "from django.http import JsonResponse\nresp = JsonResponse({\"error\": \"Authentication required\"}, status=401)\nresp[\"WWW-Authenticate\"] = \"Bearer\"\nreturn resp"
+      }
+    },
+    "code_403": {
+      "code": 403,
+      "name": "Forbidden",
+      "reason": "The server understood the request and knows the client's identity, but refuses to authorize it.",
+      "whenNot": "Do not use 403 when the client is not authenticated at all (use 401). If you would rather not reveal that the resource exists, consider 404 instead.",
+      "confusion": "401 vs 403: reach for 403 only when authentication succeeded but the authenticated principal lacks the right. Sometimes 404 is preferred over 403 to avoid confirming a resource exists.",
+      "snippets": {
+        "express": "res.status(403).json({ error: 'You do not have permission to do that' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=\"You do not have permission to do that\")",
+        "django": "from django.http import HttpResponseForbidden\nreturn HttpResponseForbidden(\"You do not have permission to do that\")  # 403"
+      }
+    },
+    "code_404": {
+      "code": 404,
+      "name": "Not Found",
+      "reason": "The server has no resource at this URL — wrong path, never existed, or intentionally hidden.",
+      "whenNot": "Do not use 404 for a resource that exists but is forbidden unless you are deliberately hiding it (otherwise 403). Do not use it for validation errors (400/422).",
+      "confusion": "404 vs 410: 404 says 'not here' (maybe never was, maybe temporary). 410 says 'was here, permanently gone' — a stronger signal for caches and crawlers.",
+      "snippets": {
+        "express": "res.status(404).json({ error: 'Resource not found' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=\"Resource not found\")",
+        "django": "from django.http import JsonResponse\nreturn JsonResponse({\"error\": \"Resource not found\"}, status=404)\n# or: from django.http import Http404; raise Http404(\"Resource not found\")"
+      }
+    },
+    "code_405": {
+      "code": 405,
+      "name": "Method Not Allowed",
+      "reason": "The resource exists but does not support the HTTP method used; advertise the allowed methods.",
+      "whenNot": "Do not use 405 when the URL itself is unknown (use 404). Always include an Allow header listing supported methods.",
+      "confusion": "405 vs 404: 405 confirms the URL is valid but the verb is wrong (e.g. DELETE on a read-only collection). Without a matching route at all, most frameworks return 404.",
+      "snippets": {
+        "express": "res.status(405).set('Allow', 'GET, POST').json({ error: 'Method not allowed' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_405_METHOD_NOT_ALLOWED, detail=\"Method not allowed\", headers={\"Allow\": \"GET, POST\"})",
+        "django": "from django.http import HttpResponseNotAllowed\nreturn HttpResponseNotAllowed(['GET', 'POST'])  # 405 with Allow header"
+      }
+    },
+    "code_406": {
+      "code": 406,
+      "name": "Not Acceptable",
+      "reason": "The server cannot produce a response matching the client's Accept header.",
+      "whenNot": "Do not use 406 if you can serve a reasonable default representation — many APIs just return their normal type. Reserve it for genuine content-negotiation dead ends.",
+      "confusion": "406 vs 415: 406 is about what you can PRODUCE (Accept). 415 is about what the client SENT (Content-Type).",
+      "snippets": {
+        "express": "res.status(406).json({ error: 'Cannot produce the requested media type' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_406_NOT_ACCEPTABLE, detail=\"Cannot produce the requested media type\")",
+        "django": "from django.http import JsonResponse\nreturn JsonResponse({\"error\": \"Cannot produce the requested media type\"}, status=406)"
+      }
+    },
+    "code_409": {
+      "code": 409,
+      "name": "Conflict",
+      "reason": "The request conflicts with the current state of the resource — a duplicate, a uniqueness clash, or an edit against a stale version.",
+      "whenNot": "Do not use 409 for plain validation errors (422) or for optimistic-concurrency precondition failures where the client sent If-Match (412 is more precise).",
+      "confusion": "409 vs 412: 409 is a general state conflict (e.g. 'email already registered'). 412 is specifically a failed precondition header (If-Match / If-Unmodified-Since).",
+      "snippets": {
+        "express": "res.status(409).json({ error: 'That email is already registered' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=\"That email is already registered\")",
+        "django": "from django.http import JsonResponse\nreturn JsonResponse({\"error\": \"That email is already registered\"}, status=409)"
+      }
+    },
+    "code_410": {
+      "code": 410,
+      "name": "Gone",
+      "reason": "The resource existed but has been permanently removed and no forwarding address is known.",
+      "whenNot": "Do not use 410 if the resource might come back, or if you are unsure it ever existed — 404 is the safer default. 410 is a deliberate, permanent signal.",
+      "confusion": "404 vs 410: use 410 when you WANT search engines and caches to drop the URL forever (e.g. a deleted product page). 404 leaves the door open.",
+      "snippets": {
+        "express": "res.status(410).json({ error: 'This resource is gone permanently' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_410_GONE, detail=\"This resource is gone permanently\")",
+        "django": "from django.http import HttpResponseGone\nreturn HttpResponseGone(\"This resource is gone permanently\")  # 410"
+      }
+    },
+    "code_412": {
+      "code": 412,
+      "name": "Precondition Failed",
+      "reason": "A conditional header the client sent (If-Match / If-Unmodified-Since) did not hold, so the request was refused to protect against a lost update.",
+      "whenNot": "Do not use 412 without a conditional request header from the client. For general conflicts with no precondition header, use 409.",
+      "confusion": "412 vs 409: 412 is the optimistic-concurrency answer — 'the ETag you held is stale, refetch and retry'. 409 is a broader state conflict.",
+      "snippets": {
+        "express": "if (req.headers['if-match'] !== currentEtag) return res.status(412).json({ error: 'Precondition failed' });",
+        "fastapi": "from fastapi import HTTPException, status\nif request.headers.get('if-match') != current_etag:\n    raise HTTPException(status_code=status.HTTP_412_PRECONDITION_FAILED, detail=\"Precondition failed\")",
+        "django": "from django.http import JsonResponse\nif request.META.get('HTTP_IF_MATCH') != current_etag:\n    return JsonResponse({\"error\": \"Precondition failed\"}, status=412)"
+      }
+    },
+    "code_415": {
+      "code": 415,
+      "name": "Unsupported Media Type",
+      "reason": "The request body uses a Content-Type the endpoint does not support.",
+      "whenNot": "Do not use 415 when the body type is fine but the content is invalid (400/422), or when the issue is what you can produce (406).",
+      "confusion": "415 vs 406: 415 rejects what the client SENT (e.g. XML when you only accept JSON). 406 is about what you can PRODUCE for the client's Accept header.",
+      "snippets": {
+        "express": "res.status(415).json({ error: 'Only application/json is supported' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=\"Only application/json is supported\")",
+        "django": "from django.http import JsonResponse\nreturn JsonResponse({\"error\": \"Only application/json is supported\"}, status=415)"
+      }
+    },
+    "code_422": {
+      "code": 422,
+      "name": "Unprocessable Entity",
+      "reason": "The request was well-formed and understood, but failed semantic validation (a field is invalid, a rule was broken).",
+      "whenNot": "Do not use 422 when the request could not even be parsed (that is 400). Note: some strict REST purists still prefer 400 for all client input errors — pick one convention and be consistent.",
+      "confusion": "400 vs 422: 400 = 'I could not parse this'. 422 = 'I parsed it, but validation failed'. 422 lets you return a clean field-by-field error list.",
+      "snippets": {
+        "express": "res.status(422).json({ error: 'Validation failed', fields: { email: 'not a valid email' } });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=[{\"field\": \"email\", \"msg\": \"not a valid email\"}])",
+        "django": "from django.http import JsonResponse\nreturn JsonResponse({\"error\": \"Validation failed\", \"fields\": {\"email\": \"not a valid email\"}}, status=422)"
+      }
+    },
+    "code_429": {
+      "code": 429,
+      "name": "Too Many Requests",
+      "reason": "The client has sent too many requests in a given window; it is being rate-limited. Send Retry-After.",
+      "whenNot": "Do not use 429 for server overload that is not the client's fault (use 503). Do not omit Retry-After — clients need to know when to try again.",
+      "confusion": "429 vs 503: 429 blames the CLIENT ('you personally are over your quota'). 503 blames the SERVER ('we as a whole are overloaded/down'). Both should set Retry-After.",
+      "snippets": {
+        "express": "res.status(429).set('Retry-After', '60').json({ error: 'Rate limit exceeded, retry in 60s' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=\"Rate limit exceeded\", headers={\"Retry-After\": \"60\"})",
+        "django": "from django.http import JsonResponse\nresp = JsonResponse({\"error\": \"Rate limit exceeded\"}, status=429)\nresp[\"Retry-After\"] = \"60\"\nreturn resp"
+      }
+    },
+    "code_500": {
+      "code": 500,
+      "name": "Internal Server Error",
+      "reason": "The server hit an unexpected condition (an unhandled exception/bug) that prevented it from fulfilling the request.",
+      "whenNot": "Do not use 500 for anything the client caused (4xx) or for planned downtime/overload (503) or an upstream failure (502/504). Never leak stack traces in the body.",
+      "confusion": "500 vs 503: 500 is 'my code broke unexpectedly'. 503 is 'I am deliberately/temporarily unavailable, try again soon'. Do not paper over real bugs with 503.",
+      "snippets": {
+        "express": "res.status(500).json({ error: 'Internal server error' });  // log the real error server-side",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=\"Internal server error\")",
+        "django": "from django.http import JsonResponse\nreturn JsonResponse({\"error\": \"Internal server error\"}, status=500)"
+      }
+    },
+    "code_501": {
+      "code": 501,
+      "name": "Not Implemented",
+      "reason": "The server does not support the functionality required to fulfill the request (the method/endpoint is recognized but not built).",
+      "whenNot": "Do not use 501 for a method that is simply not allowed on an existing resource (use 405). 501 means 'the server as a whole cannot do this yet'.",
+      "confusion": "501 vs 405: 405 = 'this resource does not accept that verb'. 501 = 'the server does not implement this capability at all'.",
+      "snippets": {
+        "express": "res.status(501).json({ error: 'Not implemented yet' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=\"Not implemented yet\")",
+        "django": "from django.http import JsonResponse\nreturn JsonResponse({\"error\": \"Not implemented yet\"}, status=501)"
+      }
+    },
+    "code_502": {
+      "code": 502,
+      "name": "Bad Gateway",
+      "reason": "Acting as a gateway/proxy, the server received an invalid or refused response from the upstream server.",
+      "whenNot": "Do not use 502 when the upstream simply timed out (use 504) or when your own code failed (500).",
+      "confusion": "502 vs 504: 502 = upstream answered with garbage or refused the connection. 504 = upstream never answered in time.",
+      "snippets": {
+        "express": "res.status(502).json({ error: 'Bad gateway: upstream returned an invalid response' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=\"Upstream returned an invalid response\")",
+        "django": "from django.http import JsonResponse\nreturn JsonResponse({\"error\": \"Upstream returned an invalid response\"}, status=502)"
+      }
+    },
+    "code_503": {
+      "code": 503,
+      "name": "Service Unavailable",
+      "reason": "The server is temporarily unable to handle the request due to overload or maintenance; it will be back. Set Retry-After.",
+      "whenNot": "Do not use 503 to hide real bugs (that is dishonest — use 500) or for client-specific rate limiting (use 429).",
+      "confusion": "429 vs 503: 503 is a whole-server 'we are down/overloaded right now'. 429 is per-client 'you are over your quota'. Both should include Retry-After.",
+      "snippets": {
+        "express": "res.status(503).set('Retry-After', '120').json({ error: 'Service temporarily unavailable' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=\"Service temporarily unavailable\", headers={\"Retry-After\": \"120\"})",
+        "django": "from django.http import JsonResponse\nresp = JsonResponse({\"error\": \"Service temporarily unavailable\"}, status=503)\nresp[\"Retry-After\"] = \"120\"\nreturn resp"
+      }
+    },
+    "code_504": {
+      "code": 504,
+      "name": "Gateway Timeout",
+      "reason": "Acting as a gateway/proxy, the server did not get a timely response from the upstream server.",
+      "whenNot": "Do not use 504 when the upstream actually responded with an error (use 502) or when your own request handling hung without an upstream (500/503).",
+      "confusion": "504 vs 502: 504 = upstream never answered in time. 502 = upstream answered, but with an invalid response.",
+      "snippets": {
+        "express": "res.status(504).json({ error: 'Gateway timeout: upstream did not respond in time' });",
+        "fastapi": "from fastapi import HTTPException, status\nraise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=\"Upstream did not respond in time\")",
+        "django": "from django.http import JsonResponse\nreturn JsonResponse({\"error\": \"Upstream did not respond in time\"}, status=504)"
+      }
+    }
+  }
+}

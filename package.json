@@ -1,0 +1,27 @@
+{
+  "name": "httpdecide",
+  "version": "1.0.0",
+  "description": "HTTP Status Code Decision Tree — answer 2-4 plain-English questions and get the exact status code with reasons and copy-ready snippets for Express, FastAPI, and Django.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "http",
+    "status-codes",
+    "rest",
+    "api",
+    "decision-tree",
+    "express",
+    "fastapi",
+    "django"
+  ],
+  "author": "Dukotah",
+  "license": "MIT",
+  "homepage": "https://dukotah.github.io/httpdecide/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Dukotah/httpdecide"
+  }
+}
